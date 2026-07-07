@@ -1,0 +1,29 @@
+version: 2
+
+models:
+  - name: stg_books
+    description: "Vista de staging: raw.books limpio, normalizado y con década calculada."
+    columns:
+      - name: work_id
+        description: "Identificador único del libro en Open Library."
+        data_tests:
+          - unique
+          - not_null
+
+      - name: title
+        description: "Título del libro."
+        data_tests:
+          - not_null
+
+      - name: author
+        description: "Autor principal del libro."
+        data_tests:
+          - not_null
+
+      - name: language
+        description: "Idioma principal del libro."
+        data_tests:
+          - not_null
+
+      - name: decade
+        description: "Década calculada a partir del año de primera publicación."

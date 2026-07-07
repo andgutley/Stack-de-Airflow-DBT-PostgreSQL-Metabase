@@ -1,0 +1,16 @@
+name: 'medallion_dbt'
+version: '1.0.0'
+config-version: 2
+
+profile: 'medallion_dbt'
+
+model-paths: ["models"]
+
+models:
+  medallion_dbt:
+    staging:
+      +materialized: view
+      +schema: staging
+    marts:
+      +materialized: table
+      +schema: marts

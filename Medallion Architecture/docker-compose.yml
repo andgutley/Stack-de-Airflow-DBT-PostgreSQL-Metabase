@@ -1,0 +1,142 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: postgres_medallion
+    env_file:
+      - .env
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - medallion_network
+
+  adminer:
+    image: adminer
+    container_name: adminer_medallion
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - medallion_network
+
+  python_ingesta:
+    build: .
+    container_name: python_ingesta_medallion
+    env_file:
+      - .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - medallion_network
+
+  dbt:
+    image: ghcr.io/dbt-labs/dbt-postgres:1.8.2
+    container_name: dbt_medallion
+    env_file:
+      - .env
+    volumes:
+      - ./dbt:/usr/app
+    working_dir: /usr/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - medallion_network
+    command: ["debug"]
+
+  airflow-init:
+    image: apache/airflow:2.9.3-python3.11
+    container_name: airflow_init_medallion
+    user: "${AIRFLOW_UID:-50000}:0"
+    env_file:
+      - .env
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      _PIP_ADDITIONAL_REQUIREMENTS: "requests psycopg2-binary dbt-core==1.8.2 dbt-postgres==1.8.2"
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+      - ./airflow/logs:/opt/airflow/logs
+      - ./airflow/plugins:/opt/airflow/plugins
+      - ./carga_continuada:/opt/airflow/carga_continuada
+      - ./dbt:/opt/airflow/dbt
+    command: ["bash", "-c", "airflow db migrate && airflow users create --username admin --password admin --firstname Andrea --lastname Admin --role Admin --email admin@example.com || true"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - medallion_network
+
+  airflow-webserver:
+    image: apache/airflow:2.9.3-python3.11
+    container_name: airflow_webserver_medallion
+    env_file:
+      - .env
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      _PIP_ADDITIONAL_REQUIREMENTS: "requests psycopg2-binary dbt-core==1.8.2 dbt-postgres==1.8.2"
+    ports:
+      - "8081:8080"
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+      - ./airflow/logs:/opt/airflow/logs
+      - ./airflow/plugins:/opt/airflow/plugins
+      - ./carga_continuada:/opt/airflow/carga_continuada
+      - ./dbt:/opt/airflow/dbt
+    command: webserver
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+    networks:
+      - medallion_network
+
+  airflow-scheduler:
+    image: apache/airflow:2.9.3-python3.11
+    container_name: airflow_scheduler_medallion
+    env_file:
+      - .env
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      _PIP_ADDITIONAL_REQUIREMENTS: "requests psycopg2-binary dbt-core==1.8.2 dbt-postgres==1.8.2"
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+      - ./airflow/logs:/opt/airflow/logs
+      - ./airflow/plugins:/opt/airflow/plugins
+      - ./carga_continuada:/opt/airflow/carga_continuada
+      - ./dbt:/opt/airflow/dbt
+    command: scheduler
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+    networks:
+      - medallion_network
+  metabase:
+    image: metabase/metabase:latest
+    container_name: metabase_medallion
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - medallion_network
+
+volumes:
+  postgres_data:
+
+networks:
+  medallion_network:
